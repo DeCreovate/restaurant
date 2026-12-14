@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Brand colours and fonts. Change them here and the whole site follows. */
+@theme {
+  --color-leaf: #14432f;      /* ugu leaf: brand, header, footer */
+  --color-leaf-deep: #0c2e20; /* hover and dark surfaces */
+  --color-pepper: #b02a1c;    /* scotch bonnet: main action buttons */
+  --color-plantain: #f4b223;  /* fried plantain: highlights */
+  --color-plate: #fbfcfa;     /* page background */
+  --color-mist: #eef3ef;      /* quiet panels */
+  --color-ink: #17251e;       /* body text */
+  --color-smoke: #55635b;     /* secondary text */
+  --color-line: #dbe3dd;      /* borders */
+
+  --font-display: "Bricolage Grotesque Variable", ui-sans-serif, sans-serif;
+  --font-sans: "Source Sans 3 Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body { @apply bg-plate font-sans text-lg text-ink antialiased; }
+  h1, h2, h3 { @apply font-display font-bold tracking-tight text-balance; }
+  h1 { @apply text-4xl sm:text-5xl; }
+  h2 { @apply text-3xl; }
+  h3 { @apply text-xl; }
+  :focus-visible { outline: 3px solid var(--color-plantain); outline-offset: 2px; }
+  button:not(:disabled), summary { cursor: pointer; }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-5 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary { @apply bg-pepper text-white hover:bg-[#8f2015]; }
+  .btn-dark { @apply bg-leaf text-white hover:bg-leaf-deep; }
+  .btn-outline { @apply border border-line bg-white text-ink hover:border-leaf; }
+  .field { @apply mt-1 block w-full min-h-11 rounded-md border border-line bg-white px-3 py-2 text-base text-ink; }
+  .label { @apply block text-base font-semibold; }
+  .panel { @apply rounded-lg border border-line bg-white p-5; }
+  .alert { @apply rounded-md border border-pepper/40 bg-pepper/5 px-4 py-3 text-base text-pepper; }
+  .notice { @apply rounded-md border border-plantain bg-plantain/10 px-4 py-3 text-base; }
+}
+
+/* ───── Printing: only the receipt reaches the paper ───── */
+@media print {
+  @page { margin: 12mm; }
+  body { background: white; min-height: 0; font-size: 11pt; }
+  .no-print { display: none !important; }
+  .receipt { border: 0 !important; margin: 0 auto !important; padding: 0 !important; }
+  .grid:has(.receipt) { display: block; }
+}
+
+/* 80mm thermal roll. Also used to preview it on screen. */
+.paper-thermal .receipt { width: 72mm; max-width: 100%; padding: 3mm; font-size: 12px; line-height: 1.35; color: #000; }
+.paper-thermal .receipt h2 { font-size: 16px; }
+.paper-thermal .receipt .receipt-muted { color: #000; }

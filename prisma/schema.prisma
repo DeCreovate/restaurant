@@ -1,0 +1,294 @@
+// All money columns are whole numbers of kobo (₦1 = 100 kobo).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── Admin login (tables required by Better Auth) ─────────────
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  role          String    @default("user")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  userId                String
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+// ───────────── Menu ─────────────
+
+model Category {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  sortOrder Int        @default(0)
+  items     MenuItem[]
+}
+
+model MenuItem {
+  id           String        @id @default(cuid())
+  categoryId   String
+  name         String
+  description  String        @default("")
+  priceKobo    Int
+  imageId      String?
+  isAvailable  Boolean       @default(true)
+  isFeatured   Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  image        Image?        @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  optionGroups OptionGroup[]
+  orderItems   OrderItem[]
+
+  @@index([categoryId])
+}
+
+// e.g. "Size" (choose exactly 1) or "Extras" (choose up to 3)
+model OptionGroup {
+  id        String   @id @default(cuid())
+  itemId    String
+  name      String
+  minSelect Int      @default(0)
+  maxSelect Int      @default(1)
+  sortOrder Int      @default(0)
+  item      MenuItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  options   Option[]
+
+  @@index([itemId])
+}
+
+model Option {
+  id        String      @id @default(cuid())
+  groupId   String
+  name      String
+  priceKobo Int         @default(0)
+  sortOrder Int         @default(0)
+  group     OptionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+// Images are kept in the database because Vercel has no permanent file system.
+model Image {
+  id        String     @id @default(cuid())
+  data      Bytes
+  mimeType  String
+  createdAt DateTime   @default(now())
+  menuItems MenuItem[]
+}
+
+// ───────────── Orders and payments ─────────────
+
+enum Fulfilment {
+  DELIVERY
+  PICKUP
+}
+
+enum PaymentMethod {
+  PAYSTACK
+  CASH
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  COMPLETED
+  CANCELLED
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  MISMATCH
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  email     String
+  phone     String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+
+  @@unique([email, phone])
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique
+  // Long random value used in the receipt link, so orders cannot be guessed.
+  accessToken     String        @unique
+  // Sent by the browser; a repeated checkout click returns the same order.
+  idempotencyKey  String        @unique
+  customerId      String
+  customerName    String
+  customerPhone   String
+  customerEmail   String
+  fulfilment      Fulfilment
+  deliveryAddress String?
+  notes           String        @default("")
+  status          OrderStatus   @default(PENDING)
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus @default(UNPAID)
+  subtotalKobo    Int
+  deliveryFeeKobo Int
+  discountKobo    Int
+  totalKobo       Int
+  promoCode       String?
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  customer        Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items           OrderItem[]
+  payments        Payment[]
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([customerPhone, createdAt])
+}
+
+// A copy of what was bought. Later menu changes never alter it.
+model OrderItem {
+  id            String    @id @default(cuid())
+  orderId       String
+  menuItemId    String?
+  name          String
+  options       String[]
+  instructions  String    @default("")
+  unitPriceKobo Int
+  quantity      Int
+  lineTotalKobo Int
+  order         Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem      MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+}
+
+model Payment {
+  id               String            @id @default(cuid())
+  orderId          String
+  reference        String            @unique
+  status           TransactionStatus @default(PENDING)
+  amountKobo       Int
+  channel          String?
+  authorizationUrl String?
+  gatewayResponse  String?
+  paidAt           DateTime?
+  createdAt        DateTime          @default(now())
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+// ───────────── Restaurant content ─────────────
+
+model Settings {
+  id                 Int     @id @default(1)
+  name               String  @default("[Restaurant Name]")
+  tagline            String  @default("[Your tagline goes here]")
+  about              String  @default("[Tell customers about your restaurant: what you cook and who is behind it.]")
+  address            String  @default("[Street address, City, State]")
+  phone              String  @default("[Phone number]")
+  email              String  @default("[Email address]")
+  // Seven entries, Sunday first: { open: "08:00", close: "21:00", closed: false }
+  openingHours       Json?
+  enforceHours       Boolean @default(false)
+  acceptingOrders    Boolean @default(true)
+  deliveryEnabled    Boolean @default(true)
+  pickupEnabled      Boolean @default(true)
+  cashEnabled        Boolean @default(true)
+  deliveryFeeKobo    Int     @default(0)
+  heroImageId        String?
+  logoImageId        String?
+}
+
+model Promotion {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  title           String
+  description     String    @default("")
+  percentOff      Int?
+  amountOffKobo   Int?
+  minSubtotalKobo Int       @default(0)
+  endsAt          DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+}
+
+model Review {
+  id          String   @id @default(cuid())
+  author      String
+  text        String
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
